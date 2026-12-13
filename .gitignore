@@ -1,0 +1,46 @@
+# images / build outputs — never commit
+*.img
+*.img.zst
+*.img.xz
+*.sparse
+*.zip
+*.tgz
+*.tar
+*.tar.gz
+*.tar.xz
+
+# keys / secrets
+*.pem
+*.pk8
+*.x509.pem
+*.keystore
+*_rsa*
+avb_testkey*
+
+# extracted trees / build dirs
+a17d/
+donor/
+donor-out/
+donor-root/
+emu-root/
+gsi-root/
+pris/
+quartz-root/
+quartz-imaj/
+micaos-restore/
+lineage-xun/
+qemu/out/
+hybrid/work/
+hybrid/out/
+gpu/build/
+kernel209/
+tools/
+backup/
+vbtest/
+lboot/
+boot/
+out/
+
+# python
+__pycache__/
+*.pyc
