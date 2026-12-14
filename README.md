@@ -1,85 +1,67 @@
-# Redmi Pad SE (`xun`) — Googlebook OS / Android 17 desktop port notes
+# Redmi Pad SE (`xun`) — Googlebook OS / Android 17 Desktop port
 
-Experimental research + tooling for running **Android 17 desktop / Googlebook OS** on the
+Research notes, tooling and kernel work for running **Android 17 desktop / Googlebook OS** on the
 Xiaomi Redmi Pad SE 11" (`xun`, Qualcomm **SM6225 / Snapdragon 680**, Cortex‑A73 + A53,
-**ARMv8.0**, 8 GB, eMMC). This repo is the **source/scripts/notes** only — no proprietary
-images, APKs or keys. Build/flash inputs are BYO from Google/Samsung/Xiaomi.
+**ARMv8.0**, 8 GB, eMMC).
 
-> Status: **not booting** as a full Googlebook image. The AOSP/emulator desktop hybrid was
-> assembled and flashed but bootlooped on the vendor/kernel compatibility gap; the viable
-> Android‑17 route found later is a **LineageOS 24 (Android 17) GSI** or a **crDroid 17
-> device build**, optionally with the Googlebook‑style `vendor/pc/ui` desktop.
+This repo is **source/docs only** — no proprietary images, APKs, JARs or keys. All build/flash
+inputs are bring‑your‑own (Google/Xiaomi/LINEAGE). See `docs/ARTIFACTS.md` for download URLs/hashes.
 
-## Device facts (verified on hardware)
-| | |
+> **Status: not booting as full Googlebook.** The AOSP/emulator desktop hybrid was built and
+> flashed but bootlooped on the vendor/kernel compatibility gap. The device is currently on
+> **LineageOS 22.2 (Android 15)**. See [`docs/CURRENT-PROBLEM.md`](docs/CURRENT-PROBLEM.md).
+
+## Current problem (short)
+1. **ISA wall:** mica/quartz (real Googlebook) userspace has **dense unguarded LSE + LDAPR**
+   (init: 282 unguarded LSE). xun is ARMv8.0 (no LSE) → SIGILL. Quartz is *byte‑identical* to mica,
+   so switching donor does not help. Only the AOSP **emulator image** is v8.0‑safe (guarded LSE).
+2. **Vendor/HAL gap:** mica's framework waits on Googlebook laptop services (`ISuperPartitionUtils`,
+   VPD, GSC/Trusty KeyMint/Gatekeeper, ChromeOS EC, X1E sensors, boot HAL) that xun's Qualcomm A15
+   vendor lacks, and it expects composer3/drm_hwcomposer+minigbm vs xun's HIDL composer 2.x + kgsl.
+3. **APEX signatures:** runtime `libc`/`linker64` live in `com.android.runtime.apex`; disabling
+   dm‑verity does not bypass `apexd` verification.
+4. **No observability:** no UART; ABL wipes pstore/ramoops; only `minidump` on kernel panic.
+
+Android 17 itself **does** run on xun's vendor (LineageOS 24 / crDroid 17 device trees exist).
+
+## Docs
+| Doc | Contents |
 |---|---|
-| SoC | SM6225 (Snapdragon 680), 4×A73 @2.4 + 4×A53 @1.9, Adreno 610 |
-| ISA | **ARMv8.0‑A** — no LSE, no RDM/CRC/dotprod/FP16, no SVE |
-| RAM / storage | 8 GB / 256 GB **eMMC** (`4744000.sdhci`, `mmcblk0`) |
-| Panel / touch | 1200×1920 90 Hz; touch = **FocalTech FT8203** (`fts_ts`) |
-| Cameras (stock) | rear GC08A3, front GC05A2 |
-| Vendor base | Xiaomi HyperOS 2.0.209 / Android 15, vendor SDK 35, `ro.board.api_level=202404` |
-
-## Key finding — the ISA wall is **LSE**, not SVE/PAC
-The real Googlebook images (**mica** = Dell XPS Googlebook, **quartz** = HP Googlebook 14)
-ship **byte‑identical system binaries** and are full of **unguarded LSE + LDAPR**:
-
-| binary | unguarded LSE | LDAPR | MTE | MOPS | dotprod | SVE/PAC |
-|---|---|---|---|---|---|---|
-| `init` | 282 | 107 | | | | 0 |
-| `linker64` | 587 | 350 | 23 | 6 | | 0 |
-| `libc.so` | 230 | 126 | 40 | 6 | 4 | 0 |
-| `libhwui.so` | 10,734 | 1,226 | | | 2 | 0 |
-
-Quartz `init`/`libhwui.so` are **SHA‑256‑identical** to mica's, so switching the donor does
-**not** remove the ISA wall. Only the AOSP **emulator image** (`sdk_gdesktop_arm64`) is
-v8.0‑safe (100 % guarded LSE), which is why the hybrid uses it as the native layer.
-
-`tooling/isascan.py` reproduces these counts (`llvm-objdump` + guard detection).
-
-## What the full Googlebook image additionally needs (blockers)
-1. **Vendor HAL gap** — mica/quartz framework waits on Googlebook laptop services
-   (`ISuperPartitionUtils`, VPD, GSC/Trusty KeyMint/Gatekeeper, ChromeOS EC, X1E sensors,
-   boot HAL). xun's Qualcomm A15 vendor has none → system_server hangs.
-2. **Display/composer** — mica expects composer3/drm_hwcomposer+minigbm; xun has HIDL
-   composer 2.x + kgsl.
-3. **APEX signatures** — runtime `libc`/`linker64` live in `com.android.runtime.apex`; dm‑verity
-   off does not bypass `apexd` verification.
-4. **No observability** — no UART; ABL wipes pstore/ramoops; only `minidump` on panic.
-
-Android 17 itself **does** run on xun's vendor (LineageOS 24 / crDroid 17 device trees exist),
-because it is built for that vendor and doesn't require the Googlebook services.
+| [`docs/CURRENT-PROBLEM.md`](docs/CURRENT-PROBLEM.md) | the current blockers + what was tried |
+| [`docs/FINDINGS.md`](docs/FINDINGS.md) | ISA scan evidence (mica/quartz vs emulator), hybrid results |
+| [`docs/HARDWARE.md`](docs/HARDWARE.md) | verified xun hardware facts (from adb) |
+| [`docs/LSE-EMULATION.md`](docs/LSE-EMULATION.md) | `lse_emu` design, traps, run‑ahead, rewriter caveats |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | the possible paths and their status |
+| [`docs/DEBUG-logging.md`](docs/DEBUG-logging.md) | logfs / minidump / pstore_blk channels |
+| [`docs/CHECKPOINT.md`](docs/CHECKPOINT.md) | 6.18 kernel port notes |
+| [`docs/PROMPT.md`](docs/PROMPT.md) | full project handoff |
+| [`docs/LINKS.md`](docs/LINKS.md) | catalog of every relevant project/ROM/GSI |
+| [`docs/ARTIFACTS.md`](docs/ARTIFACTS.md) | input download URLs + hashes (not the files) |
 
 ## Contents
-- `kernel/lse_emu.c`, `lse_emu.h` — 5.15.178 kernel LSE/LDAPR trap emulator (hooks `do_el0_undef`).
-- `kernel/lse_emulate_6.18.c` — LL/SC (ldxr/stlxr) variant for a 6.18 kernel.
-- `scripts/hybrid/` — emulator‑base + mica‑Java hybrid builder (`build.py`), APK re‑signer
-  (`resign.py`, `force_sign.py`), flash script.
-- `scripts/` — kernel build, DSU/GSI assembly, boot repack, restore helpers.
-- `scripts/qemu/mkdisk.sh` — QEMU disk builder (boot the image on `-cpu cortex-a72`/`a53`).
-- `docs/PROMPT.md` — full handoff/context. `docs/DEBUG-logging.md`, `docs/CHECKPOINT.md` —
-  logging channels and the 6.18 port notes.
-- `audit/` — VINTF manifest/compat snapshots used during analysis.
-- `build/` — `file_contexts` / `fs_config` used to rebuild ext4 images with labels.
+- `kernel/` — 5.15.178 LSE/LDAPR trap emulator (`lse_emu.c/.h`), 6.18 LL/SC variant, patch hook notes.
+- `scripts/` — emulator‑base + mica‑Java hybrid builder (`hybrid/build.py`), APK re‑signer
+  (`resign.py`, `force_sign.py`), install/flash/repack/rollback, DSU assembly, QEMU disk builder.
+- `build/` — `file_contexts` / `fs_config` used to rebuild labelled ext4 images.
+- `audit/` — VINTF manifest/compat snapshots from the analysis.
+- `tooling/isascan.py` — the ARMv8.1+ / guarded‑LSE scanner behind `docs/FINDINGS.md`.
 
-## Using the tools
-Host (Linux x86_64): Python 3.11+, `debugfs`/`e2fsck`, `erofs-utils`, `lpmake`, `avbtool`,
-Android `apksigner`/`zipalign`, `llvm-objdump`. See each script's header. **Never flash
-blind** — on xun only `minidump` (kernel panic) is readable; keep a known‑good LineageOS
-restore chain.
+## Using the tools (host: Linux x86_64)
+Python 3.11+, `debugfs`/`e2fsck`, `erofs-utils`, `lpmake`, `avbtool`, Android `apksigner`/`zipalign`,
+`llvm-objdump`. Each script documents its inputs at the top. **Never flash blind on xun** — only
+`minidump` is readable; keep the LineageOS restore chain (see `scripts/a17build/restore-lineage.sh`).
 
-## Viable paths forward
-1. **LineageOS 24 (Android 17) arm64 GSI** — prebuilt, flash to `system` via fastbootd (quick test).
-2. **crDroid 17 / LineageOS 24 device build for xun** — native Android 17 with working
-   touch/Wi‑Fi/audio/cameras (verified by other porters); add Googlebook‑style desktop with
-   `vendor/pc/ui` (`android_vendor_pc_ui`).
-3. Full Googlebook image = a device‑specific Qualcomm vendor port (weeks; not attempted).
+## Paths forward
+See [`docs/ROADMAP.md`](docs/ROADMAP.md). In short: a **LineageOS 24 (A17) GSI**, a **crDroid 17 /
+LineageOS 23–24 device build**, or a full Googlebook image (requires a device‑specific Qualcomm
+vendor port — not attempted).
 
-## Credits
-Prior art / references (not vendored here): `icepcp/gbos-duet`, `Giovix64/googlebook-nabu`,
-`KadirJeager/googlebook-os-t870`, `danbyumagic/AluminumDSU`, `saksham-991/googlebookos-uke`,
-`NotSusmuel/crdroid_xun_manifest`, `eyzner/LineageOS-GSI`, `mateusseiboth/android_vendor_pc_ui`.
+## Credits / prior art (not vendored — see `docs/LINKS.md`)
+`icepcp/gbos-duet`, `Giovix64/googlebook-nabu`, `saksham-991/googlebookos-uke`,
+`danbyumagic/AluminumDSU`, `KadirJeager/googlebook-os-t870`, `bangprovn/googlebookos-tb710fu`,
+`NORD-LABS/gbos-tremont`, `NotSusmuel/crdroid_xun_manifest`, `robsonsilv4/lineageos-xun-ota`,
+`eyzner/LineageOS-GSI`, `kkhunter2/lineage_gsi`, `mateusseiboth/android_vendor_pc_ui`.
 
 ## License
-Scripts/notes here are provided as‑is for research. Third‑party projects retain their own
-licenses; this repo does not redistribute proprietary Google/Samsung/Xiaomi binaries.
+Our scripts/notes: MIT (see `LICENSE`). Third‑party projects keep their own licenses; this repo
+does not redistribute Google/Samsung/Xiaomi proprietary binaries.
